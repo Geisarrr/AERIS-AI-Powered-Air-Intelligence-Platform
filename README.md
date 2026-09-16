@@ -1,731 +1,177 @@
 # AERIS — AI-Powered Air Intelligence Platform
 
-> **Intelligence behind the air you breathe.**
+> Intelligence behind the air you breathe.
 
-AERIS (*AI-Powered Air Intelligence Platform*) adalah platform berbasis **Artificial Intelligence** yang dirancang untuk melakukan **monitoring, analisis, dan prediksi kualitas udara** secara terintegrasi.
+AERIS adalah platform intelligence kualitas udara yang berfokus pada PM2.5. Platform ini menyatukan data historis, nowcast kualitas udara, monitoring API, forecast PM2.5, anomaly detection, brief, dan attribution agar kondisi udara lebih mudah dipahami dan ditindaklanjuti.
 
-AERIS menggabungkan data kualitas udara, teknologi geospasial, data processing pipeline, dan Machine Learning untuk menghasilkan informasi kualitas udara yang lebih mudah dipahami serta mendukung pengambilan keputusan berbasis data.
+## Status proyek
 
----
+Backend MVP AERIS telah terintegrasi dengan PostgreSQL/PostGIS dan Redis. Dataset historis utama adalah `dataset_aeris_v3.3_ml_ready.parquet`; dataset tersebut dipakai untuk modelling dan data historis, sedangkan worker ingestion memasukkan kondisi udara terbaru secara berkala.
 
-## 🚧 Project Status
+| Area | Status |
+| --- | --- |
+| Data historis V3.3 di PostgreSQL | Siap |
+| Monitoring, filter, pagination, freshness, provenance | Siap |
+| Live ingestion Open-Meteo/CAMS | Siap |
+| Forecast PM2.5 dan anomaly API | Siap, aktif setelah histori live mencukupi |
+| Alert, brief, attribution API | Siap |
+| JWT, role, preference user, preference alert | Siap |
+| Redis cache, rate limit, structured logging, health readiness | Siap |
+| Test otomatis dan CI image publishing | Siap |
+| Frontend dashboard | Belum diintegrasikan; handoff tersedia |
+| Pengiriman email/WhatsApp/push alert | Belum dipilih/dihubungkan |
+| Deployment server HTTPS | Konfigurasi siap, belum dijalankan ke server eksternal |
 
-**Current Phase: Infrastructure & Application Foundation**
+`Subscription alert` di AERIS berarti preference pengguna untuk mengikuti alert di suatu stasiun. Ini **bukan** subscription atau payment SaaS.
 
-AERIS saat ini telah memiliki fondasi utama aplikasi, meliputi:
-
-* [x] Monorepo project structure
-* [x] FastAPI backend
-* [x] Next.js frontend
-* [x] Docker & Docker Compose
-* [x] PostgreSQL
-* [x] PostGIS
-* [x] Redis
-* [x] Backend & frontend containerization
-* [x] Environment configuration
-* [x] Service health checks
-* [x] Backend health endpoint
-* [ ] Database integration
-* [ ] Air quality data pipeline
-* [ ] Machine Learning pipeline
-* [ ] Air quality prediction
-* [ ] Anomaly detection
-* [ ] Interactive dashboard
-* [ ] Geospatial visualization
-* [ ] Alert & notification system
-
-> **Note:** PostgreSQL/PostGIS and Redis are currently prepared as infrastructure services. Active integration with the application layer is still under development.
-
----
-
-## 🎯 Project Goals
-
-AERIS is being developed to provide a centralized platform for:
-
-1. **Air Quality Monitoring**
-   Monitor air quality data across different locations.
-
-2. **Air Quality Analysis**
-   Analyze historical and real-time air quality data.
-
-3. **Air Quality Prediction**
-   Predict future air quality conditions using Machine Learning.
-
-4. **Anomaly Detection**
-   Detect unusual or abnormal air quality patterns.
-
-5. **Geospatial Intelligence**
-   Visualize air quality information based on geographical locations.
-
-6. **Explainable AI**
-   Provide insights into the factors influencing air quality predictions.
-
----
-
-## 🏗️ System Architecture
-
-The current architecture consists of four primary services:
+## Arsitektur
 
 ```text
-                         ┌─────────────────────┐
-                         │       Browser       │
-                         └──────────┬──────────┘
-                                    │
-                                    ▼
-                         ┌─────────────────────┐
-                         │   Next.js Frontend  │
-                         │      Port 3000      │
-                         └──────────┬──────────┘
-                                    │
-                                    │ HTTP / REST API
-                                    ▼
-                         ┌─────────────────────┐
-                         │   FastAPI Backend   │
-                         │      Port 8000      │
-                         └──────┬────────┬─────┘
-                                │        │
-                     ┌──────────┘        └──────────┐
-                     ▼                              ▼
-          ┌───────────────────┐          ┌───────────────────┐
-          │ PostgreSQL/PostGIS│          │       Redis        │
-          │      Port 5432    │          │      Port 6379     │
-          └───────────────────┘          └───────────────────┘
+Browser / Next.js
+        |
+        | REST API
+        v
+FastAPI backend  <---->  PostgreSQL + PostGIS
+        |                         ^
+        v                         |
+Redis cache/rate limit       V3.3 historical loader
+        ^
+        |
+Live ingestion worker ----> Open-Meteo / CAMS air-quality model
 ```
 
-The application is orchestrated using **Docker Compose**.
+Service development berjalan melalui Docker Compose:
 
----
+- `frontend` — Next.js pada port `3000`.
+- `backend` — FastAPI pada port `8000`.
+- `ingestion` — worker pengambilan kualitas udara terbaru setiap 15 menit.
+- `db` — PostgreSQL 16 + PostGIS pada port host `5433`.
+- `redis` — cache dan rate limiting pada port `6379`.
 
-## Technology Stack
+## Fitur backend
 
-### Frontend
+### Monitoring dan intelligence PM2.5
 
-| Technology   | Purpose                   |
-| ------------ | ------------------------- |
-| Next.js      | Web application framework |
-| React        | UI library                |
-| TypeScript   | Type-safe development     |
-| Tailwind CSS | Styling                   |
-| ESLint       | Code quality & linting    |
+- Observasi PM2.5 terkini dan historis per stasiun.
+- Filter berdasarkan stasiun, region, sumber, dan waktu; pagination eksplisit.
+- Freshness/status stale serta metadata `source`, `recorded_at`, dan `ingested_at`.
+- Nowcast terjadwal dari Open-Meteo/CAMS untuk wilayah Jakarta yang dikonfigurasi.
+- Forecast PM2.5 untuk horizon 1, 6, 12, 24, dan 48 jam.
+- Anomaly rolling z-score, rule-based alert, brief operasional, dan attribution heuristik.
 
-### Backend
+Forecast memerlukan minimal 168 jam histori live yang segar per stasiun. Bila belum cukup, endpoint mengembalikan `503` yang harus ditampilkan frontend sebagai state “model menunggu histori live”, bukan kegagalan aplikasi.
 
-| Technology  | Purpose                 |
-| ----------- | ----------------------- |
-| FastAPI     | REST API framework      |
-| Python 3.11 | Backend language        |
-| Uvicorn     | ASGI server             |
-| Pydantic    | Data validation         |
-| SQLAlchemy  | Database ORM            |
-| Alembic     | Database migration      |
-| psycopg2    | PostgreSQL connectivity |
-| GeoAlchemy2 | PostGIS integration     |
+### User dan keamanan
 
-### Database & Infrastructure
+- Register dan login JWT bearer dengan password hash Argon2.
+- Role `viewer`, `analyst`, dan `admin`.
+- Preference stasiun favorit dan subscription alert per user/stasiun.
+- Hanya `analyst`/`admin` yang dapat menulis observasi; hanya `admin` dapat mengelola stasiun dan role.
+- Redis fixed-window rate limit, request ID, structured JSON log, cache monitoring, dan readiness check database/Redis.
 
-| Technology     | Purpose                         |
-| -------------- | ------------------------------- |
-| PostgreSQL     | Relational database             |
-| PostGIS        | Geospatial data support         |
-| Redis          | Cache & asynchronous processing |
-| Docker         | Containerization                |
-| Docker Compose | Multi-container orchestration   |
+## Menjalankan development
 
-### Machine Learning
+### 1. Siapkan environment lokal
 
-Planned ML components:
-
-| Technology       | Purpose                     |
-| ---------------- | --------------------------- |
-| XGBoost          | Air quality prediction      |
-| Isolation Forest | Anomaly detection           |
-| SHAP             | Explainable AI              |
-| MLflow           | Experiment & model tracking |
-
----
-
-## 📁 Project Structure
-
-```text
-AERIS-AI-Powered-Air-Intelligence-Platform/
-│
-├── backend/
-│   ├── app/
-│   │   ├── api/
-│   │   ├── __init__.py
-│   │   └── main.py
-│   │
-│   ├── Dockerfile
-│   ├── requirements.txt
-│   ├── .dockerignore
-│   └── .env.example
-│
-├── frontend/
-│   ├── app/
-│   │   ├── globals.css
-│   │   ├── layout.tsx
-│   │   └── page.tsx
-│   │
-│   ├── public/
-│   ├── Dockerfile
-│   ├── package.json
-│   ├── next.config.ts
-│   ├── tsconfig.json
-│   └── .dockerignore
-│
-├── data/
-│   ├── raw/
-│   └── processed/
-│
-├── ml/
-│   └── models/
-│
-├── pipeline/
-│
-├── docker-compose.yml
-├── .env.example
-├── .gitignore
-└── README.md
+```bash
+cp .env.example .env
+cp backend/.env.example backend/.env
 ```
 
----
+Isi placeholder pada file lokal tersebut. Jangan pernah memasukkan secret asli ke file `*.example`.
 
-## ⚙️ Backend
+### 2. Jalankan service
 
-The backend is built using **FastAPI** and serves as the central API layer for AERIS.
-
-### Current Endpoints
-
-#### `GET /`
-
-Returns basic API information.
-
-```json
-{
-  "message": "AERIS API is running",
-  "version": "0.1.0"
-}
+```bash
+docker compose up -d --build
+docker compose exec backend alembic upgrade head
+docker compose ps
 ```
 
-#### `GET /health`
+Periksa readiness API:
 
-Returns the current API health status.
-
-```json
-{
-  "status": "healthy"
-}
+```bash
+curl http://localhost:8000/api/health
 ```
 
-### API Documentation
-
-FastAPI automatically provides interactive API documentation.
+Dokumentasi interaktif tersedia di:
 
 ```text
 http://localhost:8000/docs
 ```
 
-Alternative documentation:
-
-```text
-http://localhost:8000/redoc
-```
-
----
-
-## 🖥️ Frontend
-
-The frontend is built using **Next.js, React, and TypeScript**.
-
-The current frontend is still in the initial application scaffold stage.
-
-Planned components include:
-
-* Air Quality Dashboard
-* Real-time air quality indicators
-* Historical air quality charts
-* Interactive maps
-* Monitoring stations
-* Air quality forecasting
-* Anomaly visualization
-* Environmental alerts
-* AI-generated insights
-
-The frontend API configuration is prepared through:
-
-```text
-NEXT_PUBLIC_API_URL
-```
-
-The actual frontend-to-backend API integration is still under development.
-
----
-
-## 🗄️ Database & Infrastructure
-
-AERIS uses **PostgreSQL with PostGIS** as the primary database infrastructure.
-
-### PostgreSQL + PostGIS
-
-PostGIS provides geospatial capabilities required for future features such as:
-
-* Monitoring station coordinates
-* Geographic regions
-* Spatial queries
-* Location-based air quality analysis
-* Map visualization
-
-The database is currently provisioned through Docker Compose.
-
-Database schema and Alembic migrations will be implemented in the next development stage.
-
-### Redis
-
-Redis is included as an infrastructure service and is planned to support:
-
-* API caching
-* Air quality data caching
-* Background processing
-* Machine Learning queues
-* Temporary application data
-* Asynchronous workflows
-
-Redis infrastructure is already available, while active application integration is still under development.
-
-> **Security:** Database credentials, connection strings, API keys, tokens, and other sensitive configuration must not be committed to the repository.
-
----
-
-## 🔐 Environment Configuration
-
-AERIS uses environment variables for application configuration.
-
-Create a local environment file from the provided example:
+### 3. Jalankan test backend
 
 ```bash
-cp .env.example .env
+cd backend
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
 ```
 
-The `.env.example` file should contain placeholders rather than real credentials:
+## API ringkas
 
-```env
-POSTGRES_USER=
-POSTGRES_PASSWORD=
-POSTGRES_DB=
+Semua endpoint API menggunakan prefix `/api`.
 
-DATABASE_URL=
-REDIS_URL=
-```
+| Area | Endpoint utama |
+| --- | --- |
+| Stations | `GET /api/stations` |
+| Monitoring | `GET /api/air-quality`, `GET /api/air-quality/latest`, `GET /api/air-quality/freshness` |
+| Historis | `GET /api/historical?station_id={id}` |
+| Intelligence | `GET /api/forecast`, `GET /api/anomaly`, `GET /api/alerts`, `GET /api/brief`, `GET /api/attribution` |
+| Auth | `POST /api/auth/register`, `POST /api/auth/token`, `GET /api/auth/me` |
+| User settings | `GET|PUT|DELETE /api/users/me/preferences`, `GET|PUT|DELETE /api/users/me/alert-subscriptions` |
+| Readiness | `GET /api/health` |
 
-> **Never commit `.env` files containing credentials or secrets to the repository.**
+Lihat [MONITORING_API.md](docs/MONITORING_API.md) dan [LIVE_INTELLIGENCE_API.md](docs/LIVE_INTELLIGENCE_API.md) untuk konteks endpoint. Kontrak lengkap dan state frontend ada di [FRONTEND_HANDOFF.md](docs/FRONTEND_HANDOFF.md).
 
----
+## Frontend handoff
 
-## 🐳 Docker Architecture
+Frontend harus memakai backend sebagai satu-satunya sumber data dan tidak boleh membaca Parquet, Redis, PostgreSQL, atau API provider langsung dari browser.
 
-AERIS uses Docker Compose to orchestrate four services:
+Prioritas implementasi frontend:
+
+1. Dashboard PM2.5: selector stasiun, kondisi terkini, freshness, chart histori, forecast, alert, anomaly, brief, dan attribution.
+2. Login/register serta halaman settings user.
+3. Favorit stasiun dan preference alert personal.
+4. Empty, stale, `401`, `403`, `429`, dan `503` states yang ramah pengguna.
+
+Detail endpoint, role, payload, dan error state: [FRONTEND_HANDOFF.md](docs/FRONTEND_HANDOFF.md).
+
+## Deployment production
+
+Gunakan konfigurasi berikut untuk deployment:
+
+- [docker-compose.production.yml](docker-compose.production.yml)
+- [.env.production.example](.env.production.example)
+- [BACKEND_PRODUCTION.md](docs/BACKEND_PRODUCTION.md)
+
+Production Compose menjalankan migrasi sebelum backend dan worker ingestion. Image dijalankan sebagai non-root, backend secara default hanya bind ke `127.0.0.1:8000`, dan harus ditempatkan di belakang reverse proxy/load balancer HTTPS.
+
+GitHub Actions melakukan validasi backend pada pull request/push dan menerbitkan Docker image backend ke GHCR saat push ke branch `main`.
+
+## Struktur proyek
 
 ```text
-┌──────────────────────────────────────────────┐
-│                Docker Compose                │
-│                                              │
-│  ┌────────────┐      ┌────────────┐          │
-│  │ PostgreSQL │      │   Redis    │          │
-│  │  + PostGIS │      │            │          │
-│  └─────┬──────┘      └─────┬──────┘          │
-│        │                    │                 │
-│        └──────────┬─────────┘                 │
-│                   ▼                           │
-│             ┌──────────┐                     │
-│             │ FastAPI  │                     │
-│             │ Backend  │                     │
-│             └────┬─────┘                     │
-│                  │                           │
-│                  ▼                           │
-│             ┌──────────┐                     │
-│             │ Next.js  │                     │
-│             │ Frontend │                     │
-│             └──────────┘                     │
-│                                              │
-└──────────────────────────────────────────────┘
+.
+├── backend/                 # FastAPI, Alembic, services, tests, Dockerfiles
+├── data/                    # Data lokal/hasil pipeline (tidak di-commit)
+├── docs/                    # PRD, handoff, kontrak API, panduan production
+├── frontend/                # Next.js application
+├── ml/models/               # Artefak model lokal (tidak di-commit)
+├── pipeline/                # Data cleaning dan feature engineering
+├── docker-compose.yml       # Development stack
+└── docker-compose.production.yml
 ```
 
-The backend is configured to wait for required infrastructure services to become healthy before starting.
+## Keamanan repository
 
----
+Repository mengabaikan `.env`, secret, private key/certificate, token, data interim/raw/processed, artefak model, log, dan cache lokal. Commit hanya template aman seperti `.env.example` dan `.env.production.example`.
 
-## 🔄 Application Flow
-
-The current application flow is:
-
-```text
-Browser
-   │
-   ▼
-Next.js Frontend
-   │
-   │ HTTP / REST API
-   ▼
-FastAPI Backend
-   │
-   ├── PostgreSQL + PostGIS
-   │
-   └── Redis
-```
-
-The future intelligent data flow is planned as:
-
-```text
-Data Sources
-     │
-     ▼
-Data Collection
-     │
-     ▼
-Data Processing
-     │
-     ▼
-PostgreSQL / Data Storage
-     │
-     ▼
-Machine Learning
-     │
-     ├── XGBoost
-     ├── Isolation Forest
-     └── SHAP
-     │
-     ▼
-FastAPI
-     │
-     ▼
-Next.js Dashboard
-```
-
----
-
-## 🤖 Machine Learning
-
-The Machine Learning layer will become one of the core components of AERIS.
-
-### Air Quality Prediction
-
-**XGBoost** is planned to be used for predicting future air quality conditions based on historical and environmental features.
-
-Potential input features include:
-
-```text
-PM2.5
-PM10
-CO
-NO2
-SO2
-O3
-Temperature
-Humidity
-Wind Speed
-Weather Conditions
-Location
-Historical Air Quality
-```
-
-### Anomaly Detection
-
-**Isolation Forest** is planned for detecting unusual air quality patterns, including:
-
-* Sudden pollution spikes
-* Unusual environmental conditions
-* Unexpected changes in pollutant concentration
-* Potential sensor anomalies
-
-### Explainable AI
-
-**SHAP** will be used to provide explanations behind Machine Learning predictions.
-
-The goal is to allow users to understand not only:
-
-> **What does AERIS predict?**
-
-but also:
-
-> **Why did AERIS make that prediction?**
-
----
-
-## 🔄 Data Pipeline
-
-The planned data processing pipeline is:
-
-```text
-Data Sources
-     │
-     ▼
-Data Collection
-     │
-     ▼
-Raw Dataset
-data/raw/
-     │
-     ▼
-Data Cleaning
-     │
-     ▼
-Feature Engineering
-     │
-     ▼
-Processed Dataset
-data/processed/
-     │
-     ▼
-Model Training
-     │
-     ▼
-Model Storage
-ml/models/
-     │
-     ▼
-FastAPI Inference
-     │
-     ▼
-AERIS Dashboard
-```
-
-Potential future data sources include:
-
-* Air quality monitoring stations
-* Government datasets
-* Weather APIs
-* Satellite data
-* Environmental datasets
-
-The data pipeline is currently in the planning and development stage.
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-Make sure the following tools are installed:
-
-* Docker
-* Docker Compose
-* Git
-
-### 1. Clone Repository
+Sebelum push, periksa perubahan dengan:
 
 ```bash
-git clone <repository-url>
-cd AERIS-AI-Powered-Air-Intelligence-Platform
+git status
+git diff --check
 ```
 
-### 2. Configure Environment
-
-Create the local environment file:
-
-```bash
-cp .env.example .env
-```
-
-Then configure the required environment variables locally.
-
-### 3. Start the Application
-
-Build and start all services:
-
-```bash
-docker compose up --build
-```
-
-Or run in detached mode:
-
-```bash
-docker compose up --build -d
-```
-
-### 4. Access the Application
-
-**Frontend**
-
-```text
-http://localhost:3000
-```
-
-**Backend**
-
-```text
-http://localhost:8000
-```
-
-**FastAPI Swagger**
-
-```text
-http://localhost:8000/docs
-```
-
-**FastAPI ReDoc**
-
-```text
-http://localhost:8000/redoc
-```
-
----
-
-## 🔍 Development Status
-
-### Infrastructure
-
-* [x] Docker Compose
-* [x] PostgreSQL
-* [x] PostGIS
-* [x] Redis
-* [x] Backend container
-* [x] Frontend container
-* [x] Service health checks
-* [x] Environment configuration
-
-### Backend
-
-* [x] FastAPI setup
-* [x] Uvicorn setup
-* [x] Root endpoint
-* [x] Health endpoint
-* [ ] Database connection
-* [ ] Database models
-* [ ] Alembic migrations
-* [ ] Air quality API
-* [ ] Forecast API
-* [ ] Anomaly API
-* [ ] Authentication
-
-### Frontend
-
-* [x] Next.js setup
-* [x] TypeScript
-* [x] Tailwind CSS
-* [ ] AERIS UI
-* [ ] Dashboard
-* [ ] API integration
-* [ ] Charts
-* [ ] Interactive map
-* [ ] Forecast visualization
-* [ ] Alert system
-
-### Data & Machine Learning
-
-* [ ] Data ingestion
-* [ ] Data cleaning
-* [ ] Feature engineering
-* [ ] Dataset generation
-* [ ] XGBoost model
-* [ ] Isolation Forest model
-* [ ] SHAP integration
-* [ ] MLflow
-* [ ] Model serving
-* [ ] Automated prediction pipeline
-
----
-
-## 🗺️ Development Roadmap
-
-```text
-Phase 1 — Foundation
-    │
-    ├── Project structure
-    ├── Docker
-    ├── Backend
-    ├── Frontend
-    ├── PostgreSQL/PostGIS
-    └── Redis
-         │
-         ▼
-Phase 2 — Backend & Database
-    │
-    ├── Database schema
-    ├── Alembic migrations
-    ├── SQLAlchemy models
-    ├── Air quality API
-    └── API integration
-         │
-         ▼
-Phase 3 — Data Pipeline
-    │
-    ├── Data ingestion
-    ├── Data cleaning
-    ├── Feature engineering
-    └── Data storage
-         │
-         ▼
-Phase 4 — Machine Learning
-    │
-    ├── XGBoost prediction
-    ├── Isolation Forest
-    ├── SHAP
-    └── MLflow
-         │
-         ▼
-Phase 5 — AERIS Dashboard
-    │
-    ├── Real-time monitoring
-    ├── Interactive map
-    ├── Analytics
-    ├── Forecast
-    ├── Anomaly detection
-    └── Alerts
-         │
-         ▼
-Phase 6 — Production
-    │
-    ├── Authentication
-    ├── CI/CD
-    ├── Monitoring
-    ├── Security hardening
-    └── Cloud deployment
-```
-
----
-
-## 📌 Current Milestone
-
-AERIS has successfully moved beyond the initial project setup and now has a **containerized full-stack foundation**.
-
-The project is currently transitioning from:
-
-```text
-Infrastructure
-      ↓
-Functional Backend
-      ↓
-Database Integration
-      ↓
-Data Pipeline
-      ↓
-Machine Learning
-      ↓
-Intelligence Dashboard
-```
-
-The next major milestone is to establish the **PostgreSQL/PostGIS database layer and backend API**, followed by implementation of the data ingestion and Machine Learning pipeline.
-
----
-
-## 🌱 Vision
-
-AERIS is not intended to be just an air quality dashboard.
-
-The long-term vision is to build an **AI-powered environmental intelligence platform** capable of transforming raw environmental data into actionable intelligence:
-
-```text
-Data
-  ↓
-Information
-  ↓
-Analysis
-  ↓
-Prediction
-  ↓
-Explanation
-  ↓
-Action
-```
-
-> **AERIS — Intelligence behind the air you breathe.**
+Jangan commit credential database, `JWT_SECRET_KEY`, API key provider, token GitHub, service account, dataset mentah, maupun model artifact.

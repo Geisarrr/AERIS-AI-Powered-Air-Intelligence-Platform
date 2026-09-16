@@ -49,7 +49,29 @@ services:
       - "8000:8000"
     volumes:
       - ./backend/app:/app/app
+      - ./backend/scripts:/app/scripts:ro
+      - ./data:/data:ro
+      - ./ml/models:/models:ro
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  ingestion:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: aeris-ingestion
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-aeris}:${POSTGRES_PASSWORD:-aeris}@db:5432/${POSTGRES_DB:-aeris}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backend/app:/app/app:ro
+      - ./backend/scripts:/app/scripts:ro
+    command: python scripts/run_live_ingestion.py
 
   frontend:
     build:

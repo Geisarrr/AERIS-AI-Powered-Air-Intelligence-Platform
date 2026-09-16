@@ -1,0 +1,5 @@
+httpx==0.28.1
+xgboost-cpu==3.0.5
+PyJWT==2.14.0
+pwdlib[argon2]==0.3.1
+python-multipart==0.0.32

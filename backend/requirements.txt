@@ -9,3 +9,5 @@ pydantic-settings==2.6.1
 redis==5.2.1
 python-dotenv==1.0.1
 asyncpg
+pandas==3.0.5
+pyarrow==25.0.1

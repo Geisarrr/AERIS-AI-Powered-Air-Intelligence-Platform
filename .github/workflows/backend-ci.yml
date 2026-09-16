@@ -1,0 +1,45 @@
+name: Backend CI
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "docker-compose.production.yml"
+      - ".env.production.example"
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "docker-compose.production.yml"
+      - ".env.production.example"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - run: >-
+          ruff check app/api/auth app/api/users app/api/air_quality/route.py
+          app/api/health app/api/stations/route.py app/core/cache.py
+          app/core/config.py app/core/observability.py app/main.py app/models/user.py
+          app/repositories/user.py app/services/auth.py app/services/live_ingestion.py
+          app/services/user_preferences.py scripts/promote_user.py
+          scripts/run_live_ingestion.py alembic/versions/f4a9b7c2d1e8_add_users_preferences_and_alert_subscriptions.py tests
+      - run: python -m compileall -q app scripts
+      - run: python -m pytest -q
+      - run: alembic heads
+      - name: Validate production Compose configuration
+        working-directory: .
+        run: docker compose --env-file .env.production.example -f docker-compose.production.yml config --quiet
