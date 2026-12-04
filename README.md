@@ -18,8 +18,8 @@ Backend MVP AERIS telah terintegrasi dengan PostgreSQL/PostGIS dan Redis. Datase
 | JWT, role, preference user, preference alert | Siap |
 | Redis cache, rate limit, structured logging, health readiness | Siap |
 | Test otomatis dan CI image publishing | Siap |
-| Frontend dashboard | Belum diintegrasikan; handoff tersedia |
-| Pengiriman email/WhatsApp/push alert | Belum dipilih/dihubungkan |
+| Frontend dashboard | Siap |
+| Pengiriman email/WhatsApp/push alert | Belum dihubungkan |
 | Deployment server HTTPS | Konfigurasi siap, belum dijalankan ke server eksternal |
 
 `Subscription alert` di AERIS berarti preference pengguna untuk mengikuti alert di suatu stasiun. Ini **bukan** subscription atau payment SaaS.
